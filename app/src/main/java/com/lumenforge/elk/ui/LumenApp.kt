@@ -94,6 +94,7 @@ import com.lumenforge.elk.protocol.OnboardMicEq
 import com.lumenforge.elk.protocol.PinOrder
 import com.lumenforge.elk.service.ActiveEngineMode
 import com.lumenforge.elk.system.OemBatteryGuard
+import com.lumenforge.elk.update.InAppUpdateInstaller
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
@@ -540,6 +541,44 @@ private fun MusicStudioScreen(
             }
         }
 
+        val packMusicItems = ui.installedPacks.flatMap { pack -> pack.musicPresets.map { pack.name to it } }
+        if (packMusicItems.isNotEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF182036))) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Pack Music Presets (${packMusicItems.size})", fontWeight = FontWeight.Bold, color = Color(0xFFFF3DA5))
+                    Text(
+                        "Tap any preset from your imported packs to apply it right away.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.LightGray
+                    )
+                    packMusicItems.forEach { (packName, mp) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .clickable {
+                                    viewModel.applyPackMusicPreset(mp)
+                                    if (ui.activeMode != ActiveEngineMode.MUSIC_SYNC) {
+                                        onStartPhoneMic()
+                                    }
+                                }
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(mp.name, fontWeight = FontWeight.SemiBold)
+                                Text(mp.subtitle, style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                                Text("From: $packName • Mode: ${mp.baseMode}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF14D4E0))
+                            }
+                            Text("APPLY", color = Color(0xFF6CF0A4), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Phone FFT Reaction Style", fontWeight = FontWeight.SemiBold)
@@ -727,6 +766,24 @@ private fun EffectsStudioScreen(ui: LumenUiState, viewModel: LumenViewModel) {
                         }
                     }
                 }
+                val packEffects = ui.installedPacks.flatMap { pack -> pack.effects.map { pack.name to it } }
+                if (packEffects.isNotEmpty()) {
+                    Text("From Your Packs", fontWeight = FontWeight.Bold, color = Color(0xFF14D4E0), style = MaterialTheme.typography.labelLarge)
+                    packEffects.forEach { (packName, fx) ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable { viewModel.startPackEffect(fx) },
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF182036))
+                        ) {
+                            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(fx.name, fontWeight = FontWeight.SemiBold)
+                                    Text("${fx.subtitle} • $packName", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                                }
+                                Text(fx.badge, color = Color(0xFFFF3DA5), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                }
             }
             1 -> {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -740,7 +797,8 @@ private fun EffectsStudioScreen(ui: LumenUiState, viewModel: LumenViewModel) {
                         Text("IC Rainbow / Meteor / Wave presets run per-LED chasing patterns on MELK-OA / Magic Lantern IC chips.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                     }
                 }
-                val allFw = ElkProtocol.MELK_PRESET_EFFECTS + ElkProtocol.STANDARD_EFFECTS
+                val packChipFx = ui.installedPacks.flatMap { pack -> pack.chipEffects.map { it.toFirmwareEffect() } }
+                val allFw = packChipFx + ElkProtocol.MELK_PRESET_EFFECTS + ElkProtocol.STANDARD_EFFECTS
                 val cats = listOf("All") + allFw.map { it.category }.distinct()
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     cats.forEach { cat ->
@@ -796,16 +854,16 @@ private fun EffectsStudioScreen(ui: LumenUiState, viewModel: LumenViewModel) {
                     3 -> {
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF182036))) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Instant Feature Packs (.lumen.json)", fontWeight = FontWeight.Bold, color = Color(0xFF14D4E0))
+                        Text("Instant Feature Packs (.lumen.json / .zip)", fontWeight = FontWeight.Bold, color = Color(0xFF14D4E0))
                         Text(
-                            "Import .lumen.json files to add new animated scenes, music presets, IC chip FX, and raw BLE hex macros instantly without rebuilding the APK.",
+                            "Import a .lumen.json pack or a .zip bundle of packs to add new scenes, music presets, IC chip FX, and BLE hex macros instantly — no APK rebuild needed. (Source-code .kt patch ZIPs still require building via Termux & GitHub Actions.)",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.LightGray
                         )
                         Button(
-                            onClick = { packPicker.launch(arrayOf("application/json", "*/*")) },
+                            onClick = { packPicker.launch(arrayOf("application/zip", "application/json", "*/*")) },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Import .lumen.json Pack") }
+                        ) { Text("Import Pack (.lumen.json or .zip)") }
                         ui.packStatusMessage?.let { msg ->
                             Text(msg, style = MaterialTheme.typography.labelSmall, color = Color(0xFF6CF0A4))
                         }
@@ -853,7 +911,7 @@ private fun EffectsStudioScreen(ui: LumenUiState, viewModel: LumenViewModel) {
                                 Text("Music Presets", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF3DA5))
                                 pack.musicPresets.forEach { mp ->
                                     OutlinedButton(onClick = { viewModel.applyPackMusicPreset(mp) }, modifier = Modifier.fillMaxWidth()) {
-                                        Text("${mp.name} (${mp.baseMode})")
+                                        Text("${mp.name} (${mp.baseMode}) — Also in Music tab")
                                     }
                                 }
                             }
@@ -1072,6 +1130,16 @@ private fun DevicesAndLabScreen(
     val oem = remember { OemBatteryGuard.inspect(context) }
     var showAllBle by remember { mutableStateOf(false) }
     var rawHexInput by remember { mutableStateOf("7E 07 05 03 00 FF 88 10 EF") }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    val updatePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            InAppUpdateInstaller.prepareAndInstall(context, uri)
+                .onSuccess { msg -> updateStatus = msg }
+                .onFailure { err -> updateStatus = err.message ?: "Update failed" }
+        }
+    }
     var pendingFlashPinOrder by remember { mutableStateOf<PinOrder?>(null) }
 
     pendingFlashPinOrder?.let { targetOrder ->
@@ -1234,6 +1302,24 @@ private fun DevicesAndLabScreen(
             }
         }
 
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF182036))) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("In-App Update (.apk or .zip)", fontWeight = FontWeight.Bold, color = Color(0xFF14D4E0))
+                Text(
+                    "Pick a LumenForge .apk or a .zip containing the .apk to extract and install in place — no Termux or file manager needed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.LightGray
+                )
+                Button(
+                    onClick = { updatePicker.launch(arrayOf("application/vnd.android.package-archive", "application/zip", "*/*")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Install Update (.apk / .zip)") }
+                updateStatus?.let { msg ->
+                    Text(msg, style = MaterialTheme.typography.labelSmall, color = Color(0xFF6CF0A4))
+                }
+            }
+        }
+
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Background BLE Keep-Alive (${oem.manufacturer})", fontWeight = FontWeight.Bold)
@@ -1244,6 +1330,26 @@ private fun DevicesAndLabScreen(
                 )
                 OutlinedButton(onClick = { OemBatteryGuard.openBatterySettings(context) }) {
                     Text("Open App Battery Settings")
+                }
+            }
+        }
+
+        val packMacros = ui.installedPacks.flatMap { pack -> pack.hexMacros.map { pack.name to it } }
+        if (packMacros.isNotEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF182036))) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Pack BLE Hex Macros (${packMacros.size})", fontWeight = FontWeight.Bold, color = Color(0xFFFFA74A))
+                    packMacros.forEach { (packName, macro) ->
+                        OutlinedButton(
+                            onClick = { viewModel.runPackHexMacro(macro) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(macro.name, fontWeight = FontWeight.SemiBold)
+                                Text("${macro.subtitle} • $packName", style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
+                            }
+                        }
+                    }
                 }
             }
         }
