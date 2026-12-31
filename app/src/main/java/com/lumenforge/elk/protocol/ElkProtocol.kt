@@ -14,13 +14,14 @@ enum class ElkDialect(
     val defaultPacingMs: Long,
     val supportsOnboardMic: Boolean,
     val supportsNativeBrightness: Boolean,
+    val supportsAddressableIc: Boolean = false,
     val needsMelkInit: Boolean = false
 ) {
-    STANDARD_BLEDOM("ELK-BLEDOM / BLEDDM", 80L, 33L, true, true),
-    ELK_BLEDOB("ELK-BLEDOB (No Mic)", 100L, 40L, false, true),
-    MELK_OA("MELK-OA / Magic Lantern", 80L, 33L, true, true, needsMelkInit = true),
-    LEDBLE("LEDBLE / XROCKER", 80L, 40L, false, true),
-    BJ_LED("BJ_LED (69 96)", 60L, 33L, false, false)
+    STANDARD_BLEDOM("ELK-BLEDOM / BLEDDM", 80L, 33L, true, true, false),
+    ELK_BLEDOB("ELK-BLEDOB (No Mic)", 100L, 40L, false, true, false),
+    MELK_OA("MELK-OA / Magic Lantern IC", 80L, 33L, true, true, true, needsMelkInit = true),
+    LEDBLE("LEDBLE / XROCKER", 80L, 40L, false, true, false),
+    BJ_LED("BJ_LED (69 96)", 60L, 33L, false, false, false)
 }
 
 @Serializable
@@ -63,13 +64,27 @@ data class StripCalibration(
     val controlSettleMs: Long = 80L
 )
 
-data class FirmwareEffect(val name: String, val code: Int, val isMelkExtended: Boolean = false)
+data class FirmwareEffect(
+    val name: String,
+    val code: Int,
+    val category: String = "Classic",
+    val isMelkExtended: Boolean = false
+)
 
 enum class OnboardMicEq(val label: String, val code: Int) {
     CLASSIC("Classic (7-Color Idle)", 0x80),
     SOFT("Soft (Dark Idle)", 0x81),
     DYNAMIC("Dynamic (Red Idle)", 0x82),
     DISCO("Disco (Strobe)", 0x83)
+}
+
+enum class MelkMusicIcMode(val label: String, val subtitle: String, val code: Int) {
+    IC_RAINBOW_WAVE("IC Rainbow Wave", "Multi-color rainbow reacting to beats", 0x80),
+    IC_SPECTRUM_FLOW("IC Spectrum Flow", "Rolling multi-LED color pulse", 0x81),
+    IC_ENERGY_CHASE("IC Energy Chase", "Shooting color blocks on kicks", 0x82),
+    IC_DISCO_PIXEL("IC Disco Pixels", "High-energy rainbow strobe scatter", 0x83),
+    IC_SYMPHONY_GLOW("IC Symphony Glow", "Full-strip flowing EQ gradient", 0x84),
+    IC_METEOR_BEAT("IC Meteor Beat", "Comet trails firing on bass drops", 0x85)
 }
 
 object ElkUuids {
@@ -184,38 +199,53 @@ object PerceptualColorEngine {
 
 object ElkProtocol {
     val STANDARD_EFFECTS: List<FirmwareEffect> = listOf(
-        FirmwareEffect("Jump 3-Color (RGB)", 0x87),
-        FirmwareEffect("Jump 7-Color", 0x88),
-        FirmwareEffect("Crossfade 3-Color", 0x89),
-        FirmwareEffect("Crossfade 7-Color", 0x8A),
-        FirmwareEffect("Pulse Red", 0x8B),
-        FirmwareEffect("Pulse Green", 0x8C),
-        FirmwareEffect("Pulse Blue", 0x8D),
-        FirmwareEffect("Pulse Yellow", 0x8E),
-        FirmwareEffect("Pulse Cyan", 0x8F),
-        FirmwareEffect("Pulse Magenta", 0x90),
-        FirmwareEffect("Pulse White", 0x91),
-        FirmwareEffect("Crossfade Red-Green", 0x92),
-        FirmwareEffect("Crossfade Red-Blue", 0x93),
-        FirmwareEffect("Crossfade Green-Blue", 0x94),
-        FirmwareEffect("Strobe 7-Color", 0x95),
-        FirmwareEffect("Strobe Red", 0x96),
-        FirmwareEffect("Strobe Green", 0x97),
-        FirmwareEffect("Strobe Blue", 0x98),
-        FirmwareEffect("Strobe Yellow", 0x99),
-        FirmwareEffect("Strobe Cyan", 0x9A),
-        FirmwareEffect("Strobe Magenta", 0x9B),
-        FirmwareEffect("Strobe White", 0x9C)
+        FirmwareEffect("Jump 3-Color (RGB)", 0x87, "Jump"),
+        FirmwareEffect("Jump 7-Color", 0x88, "Jump"),
+        FirmwareEffect("Crossfade 3-Color", 0x89, "Fade"),
+        FirmwareEffect("Crossfade 7-Color", 0x8A, "Fade"),
+        FirmwareEffect("Pulse Red", 0x8B, "Pulse"),
+        FirmwareEffect("Pulse Green", 0x8C, "Pulse"),
+        FirmwareEffect("Pulse Blue", 0x8D, "Pulse"),
+        FirmwareEffect("Pulse Yellow", 0x8E, "Pulse"),
+        FirmwareEffect("Pulse Cyan", 0x8F, "Pulse"),
+        FirmwareEffect("Pulse Magenta", 0x90, "Pulse"),
+        FirmwareEffect("Pulse White", 0x91, "Pulse"),
+        FirmwareEffect("Crossfade Red-Green", 0x92, "Fade"),
+        FirmwareEffect("Crossfade Red-Blue", 0x93, "Fade"),
+        FirmwareEffect("Crossfade Green-Blue", 0x94, "Fade"),
+        FirmwareEffect("Strobe 7-Color", 0x95, "Strobe"),
+        FirmwareEffect("Strobe Red", 0x96, "Strobe"),
+        FirmwareEffect("Strobe Green", 0x97, "Strobe"),
+        FirmwareEffect("Strobe Blue", 0x98, "Strobe"),
+        FirmwareEffect("Strobe Yellow", 0x99, "Strobe"),
+        FirmwareEffect("Strobe Cyan", 0x9A, "Strobe"),
+        FirmwareEffect("Strobe Magenta", 0x9B, "Strobe"),
+        FirmwareEffect("Strobe White", 0x9C, "Strobe")
     )
 
     val MELK_PRESET_EFFECTS: List<FirmwareEffect> = listOf(
-        FirmwareEffect("Magic AutoPlay", 0x00, true),
-        FirmwareEffect("Magic Back Chase", 0x01, true),
-        FirmwareEffect("Rainbow Running", 0x02, true),
-        FirmwareEffect("Color Wave", 0x05, true),
-        FirmwareEffect("Curtain Flow", 0x0A, true),
-        FirmwareEffect("Meteor Trail", 0x10, true),
-        FirmwareEffect("Yellow Marquee", 0xCF, true)
+        FirmwareEffect("Magic AutoPlay (All IC)", 0x00, "IC Rainbow", true),
+        FirmwareEffect("Rainbow Running Forward", 0x01, "IC Rainbow", true),
+        FirmwareEffect("Rainbow Running Reverse", 0x02, "IC Rainbow", true),
+        FirmwareEffect("Rainbow Breathe Flow", 0x03, "IC Rainbow", true),
+        FirmwareEffect("7-Color Meteor Forward", 0x04, "IC Meteor", true),
+        FirmwareEffect("7-Color Meteor Reverse", 0x05, "IC Meteor", true),
+        FirmwareEffect("Color Wave Cascade", 0x06, "IC Wave", true),
+        FirmwareEffect("Neon Gradient Stream", 0x07, "IC Rainbow", true),
+        FirmwareEffect("Dual Comet Chase", 0x08, "IC Meteor", true),
+        FirmwareEffect("Curtain Open Flow", 0x0A, "IC Curtain", true),
+        FirmwareEffect("Curtain Close Flow", 0x0B, "IC Curtain", true),
+        FirmwareEffect("Rainbow Stacking", 0x0E, "IC Wave", true),
+        FirmwareEffect("Meteor Trail Burst", 0x10, "IC Meteor", true),
+        FirmwareEffect("Twinkling Rainbow Stars", 0x15, "IC Rainbow", true),
+        FirmwareEffect("Fireball Surge", 0x1B, "IC Meteor", true),
+        FirmwareEffect("Cyberpunk Laser Sweep", 0x22, "IC Wave", true),
+        FirmwareEffect("RGB Pixel Bounce", 0x28, "IC Chase", true),
+        FirmwareEffect("Ocean Wave Pixels", 0x30, "IC Wave", true),
+        FirmwareEffect("Aurora Curtain IC", 0x38, "IC Curtain", true),
+        FirmwareEffect("Rainbow Marquee Fast", 0x45, "IC Rainbow", true),
+        FirmwareEffect("Confetti Pixel Pop", 0x52, "IC Chase", true),
+        FirmwareEffect("Yellow Marquee", 0xCF, "IC Chase", true)
     )
 
     fun powerOn(dialect: ElkDialect): ByteArray = when (dialect) {
@@ -266,6 +296,12 @@ object ElkProtocol {
         else -> bytes(0x7E, 0x00, 0x03, effect.code, 0x03, 0x00, 0x00, 0x00, 0xEF)
     }
 
+    fun setEffectByRawCode(code: Int, isMelkExtended: Boolean, dialect: ElkDialect): ByteArray = when {
+        isMelkExtended -> bytes(0x7E, 0x05, 0x03, code.coerceIn(0, 0xFF), 0x06, 0xFF, 0xFF, 0x00, 0xEF)
+        dialect == ElkDialect.ELK_BLEDOB -> bytes(0x7E, 0x07, 0x03, code.coerceIn(0, 0xFF), 0x03, 0xFF, 0xFF, 0x00, 0xEF)
+        else -> bytes(0x7E, 0x00, 0x03, code.coerceIn(0, 0xFF), 0x03, 0x00, 0x00, 0x00, 0xEF)
+    }
+
     fun setEffectSpeed(speedPercent: Int, dialect: ElkDialect): ByteArray {
         val s = speedPercent.coerceIn(0, 100)
         return when (dialect) {
@@ -279,6 +315,9 @@ object ElkProtocol {
 
     fun setOnboardMicEq(eq: OnboardMicEq): ByteArray =
         bytes(0x7E, 0x05, 0x03, eq.code, 0x04, 0xFF, 0xFF, 0x00, 0xEF)
+
+    fun setOnboardMicEqCode(code: Int): ByteArray =
+        bytes(0x7E, 0x05, 0x03, code.coerceIn(0, 0xFF), 0x04, 0xFF, 0xFF, 0x00, 0xEF)
 
     fun setOnboardMicSensitivity(sensitivityPercent: Int): ByteArray =
         bytes(0x7E, 0x04, 0x06, sensitivityPercent.coerceIn(0, 100), 0xFF, 0xFF, 0xFF, 0x00, 0xEF)

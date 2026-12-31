@@ -15,18 +15,22 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class SoftwareScene(val title: String, val subtitle: String) {
-    RAINBOW_FLOW("Liquid Rainbow", "Smooth 360° HSV spectrum sweep"),
-    AURORA("Aurora Borealis", "Organic emerald, teal & violet waves"),
-    FIREPLACE("Cozy Fireplace", "Warm flickering amber embers"),
-    OCEAN("Deep Ocean", "Slow turquoise & indigo tide swell"),
-    CYBER_PULSE("Cyberpunk Pulse", "Neon magenta & cyan synthwave"),
-    POLICE("Emergency Flash", "Alternating red/blue strobe burst"),
-    SUNRISE_RAMP("Sunrise Wake (15 min)", "1800K ember to 5600K daylight"),
-    SUNSET_SLEEP("Sunset Wind-Down (15 min)", "Warm fade to sleep-off"),
-    POMODORO("Pomodoro Focus (25/5)", "Cool focus cyan -> warm break amber"),
-    TAP_TEMPO("Tap-Tempo BPM Sync", "Flash custom palette locked to tapped BPM"),
-    CUSTOM_TIMELINE("Custom Keyframe Studio", "Your own color sequence & transitions")
+enum class SoftwareScene(val title: String, val subtitle: String, val badge: String) {
+    RAINBOW_FLOW("Liquid Rainbow", "Smooth 360° HSV spectrum sweep", "RAINBOW"),
+    DISCO_PARTY("Party Rainbow Strobe", "Fast random neon jumps & rave bursts", "PARTY"),
+    AURORA("Aurora Borealis", "Organic emerald, teal & violet waves", "CHILL"),
+    LAVA_FLOW("Volcanic Lava", "Molten crimson, orange & gold swell", "AMBIENT"),
+    CYBER_PULSE("Cyberpunk Pulse", "Neon magenta & cyan synthwave", "GAMING"),
+    NEON_DRIFT("Vaporwave Drift", "Dreamy pink, purple & electric blue glide", "GAMING"),
+    FIREPLACE("Cozy Fireplace", "Warm flickering amber embers", "CHILL"),
+    OCEAN("Deep Ocean", "Slow turquoise & indigo tide swell", "CHILL"),
+    MATRIX_PULSE("Matrix Hacker", "Sharp emerald green pulses & flickers", "GAMING"),
+    POLICE("Emergency Flash", "Alternating red/blue strobe burst", "STROBE"),
+    SUNRISE_RAMP("Sunrise Wake (15 min)", "1800K ember to 5600K daylight", "FOCUS"),
+    SUNSET_SLEEP("Sunset Wind-Down (15 min)", "Warm fade to sleep-off", "SLEEP"),
+    POMODORO("Pomodoro Focus (25/5)", "Cool focus cyan -> warm break amber", "FOCUS"),
+    TAP_TEMPO("Tap-Tempo BPM Sync", "Flash custom palette locked to tapped BPM", "BPM"),
+    CUSTOM_TIMELINE("Custom Keyframe Studio", "Your own color sequence & transitions", "CUSTOM")
 }
 
 @Serializable
@@ -58,6 +62,7 @@ class CustomEffectEngine(
             var phase = 0f
             var emberTarget = 0.85f
             var emberCurrent = 0.85f
+            var discoTick = 0
 
             while (isActive) {
                 val now = System.currentTimeMillis()
@@ -66,25 +71,38 @@ class CustomEffectEngine(
                 phase += step
 
                 when (scene) {
-                    SoftwareScene.RAINBOW_FLOW -> {
-                        val hue = (phase * 48f) % 360f
-                        emitHsv(hue, 1f, 1f)
+                    SoftwareScene.RAINBOW_FLOW -> emitHsv((phase * 48f) % 360f, 1f, 1f)
+                    SoftwareScene.DISCO_PARTY -> {
+                        if (++discoTick >= (8 / speedMultiplier.coerceIn(0.4f, 3.0f)).roundToInt().coerceAtLeast(2)) {
+                            discoTick = 0
+                            emitHsv(Random.nextFloat() * 360f, 1f, if (Random.nextFloat() < 0.15f) 0.1f else 1f)
+                        }
                     }
                     SoftwareScene.AURORA -> {
                         val w1 = (sin(phase * 0.9) * 0.5 + 0.5).toFloat()
                         val w2 = (sin(phase * 1.45 + 1.3) * 0.5 + 0.5).toFloat()
-                        val r = (w2 * 115f).roundToInt()
-                        val g = (80f + w1 * 175f).roundToInt()
-                        val b = (110f + (1f - w1) * 145f).roundToInt()
-                        onRgbFrame(r, g, b)
+                        onRgbFrame((w2 * 115f).roundToInt(), (80f + w1 * 175f).roundToInt(), (110f + (1f - w1) * 145f).roundToInt())
+                    }
+                    SoftwareScene.LAVA_FLOW -> {
+                        val wave = (sin(phase * 0.85) * 0.5 + 0.5).toFloat()
+                        val r = (190f + 65f * wave).roundToInt()
+                        val g = (15f + 110f * wave * wave).roundToInt()
+                        onRgbFrame(r, g, 0)
+                    }
+                    SoftwareScene.NEON_DRIFT -> {
+                        val t = (sin(phase * 1.1) * 0.5 + 0.5).toFloat()
+                        val hue = 200f + t * 130f
+                        emitHsv(hue, 0.95f, 1f)
+                    }
+                    SoftwareScene.MATRIX_PULSE -> {
+                        val pulse = (sin(phase * 2.6) * 0.35 + 0.65).toFloat()
+                        val flicker = if (Random.nextFloat() < 0.08f) 0.35f else 1f
+                        onRgbFrame((10 * flicker).roundToInt(), (255 * pulse * flicker).roundToInt(), (55 * pulse * flicker).roundToInt())
                     }
                     SoftwareScene.FIREPLACE -> {
                         if (Random.nextFloat() < 0.28f) emberTarget = Random.nextFloat() * 0.55f + 0.45f
                         emberCurrent += (emberTarget - emberCurrent) * 0.35f
-                        val r = (255f * emberCurrent).roundToInt()
-                        val g = (92f * emberCurrent * emberCurrent).roundToInt()
-                        val b = (8f * emberCurrent).roundToInt()
-                        onRgbFrame(r, g, b)
+                        onRgbFrame((255f * emberCurrent).roundToInt(), (92f * emberCurrent * emberCurrent).roundToInt(), (8f * emberCurrent).roundToInt())
                     }
                     SoftwareScene.OCEAN -> {
                         val tide = (sin(phase * 0.7) * 0.5 + 0.5).toFloat()
@@ -92,10 +110,7 @@ class CustomEffectEngine(
                     }
                     SoftwareScene.CYBER_PULSE -> {
                         val t = (sin(phase * 2.2) * 0.5 + 0.5).toFloat()
-                        val r = (255f * t).roundToInt()
-                        val g = (40f + 190f * (1f - t)).roundToInt()
-                        val b = (180f + 75f * t).roundToInt()
-                        onRgbFrame(r, g, b)
+                        onRgbFrame((255f * t).roundToInt(), (40f + 190f * (1f - t)).roundToInt(), (180f + 75f * t).roundToInt())
                     }
                     SoftwareScene.POLICE -> {
                         val slot = ((phase * 12f).toInt()) % 6
@@ -107,10 +122,7 @@ class CustomEffectEngine(
                     }
                     SoftwareScene.SUNRISE_RAMP -> {
                         val p = (elapsedSec / 900f).coerceIn(0f, 1f)
-                        val r = (40f + 215f * p).roundToInt()
-                        val g = (12f + 225f * p * p).roundToInt()
-                        val b = (210f * p * p * p).roundToInt()
-                        onRgbFrame(r, g, b)
+                        onRgbFrame((40f + 215f * p).roundToInt(), (12f + 225f * p * p).roundToInt(), (210f * p * p * p).roundToInt())
                     }
                     SoftwareScene.SUNSET_SLEEP -> {
                         val p = (elapsedSec / 900f).coerceIn(0f, 1f)

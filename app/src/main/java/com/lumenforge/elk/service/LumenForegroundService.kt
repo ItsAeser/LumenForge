@@ -31,6 +31,7 @@ import com.lumenforge.elk.effects.KeyframeStep
 import com.lumenforge.elk.effects.SoftwareScene
 import com.lumenforge.elk.protocol.ElkProtocol
 import com.lumenforge.elk.protocol.FirmwareEffect
+import com.lumenforge.elk.protocol.MelkMusicIcMode
 import com.lumenforge.elk.protocol.OnboardMicEq
 import com.lumenforge.elk.screen.ScreenSyncEngine
 import com.lumenforge.elk.sensor.ShakeDetector
@@ -160,9 +161,7 @@ class LumenForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_ENSURE_CONNECTED -> {
-                promoteForeground(includeMic = false, includeProjection = false)
-            }
+            ACTION_ENSURE_CONNECTED -> promoteForeground(includeMic = false, includeProjection = false)
             ACTION_TOGGLE_POWER -> {
                 promoteForeground(includeMic = false, includeProjection = false)
                 setPower(!currentPowerOn)
@@ -256,6 +255,15 @@ class LumenForegroundService : Service() {
         bleHub.broadcastControl({ ElkProtocol.setOnboardMicSensitivity(sensitivity) }, "Mic Sens $sensitivity")
     }
 
+    fun startMelkIcMusic(mode: MelkMusicIcMode, sensitivity: Int) {
+        stopAllDynamicEngines()
+        ensureForegroundForBle()
+        _activeMode.value = ActiveEngineMode.MUSIC_SYNC
+        bleHub.broadcastControl({ ElkProtocol.setOnboardMicEnabled(true) }, "IC Mic ON")
+        bleHub.broadcastControl({ ElkProtocol.setOnboardMicEqCode(mode.code) }, "IC Music ${mode.label}")
+        bleHub.broadcastControl({ ElkProtocol.setOnboardMicSensitivity(sensitivity) }, "IC Mic Sens $sensitivity")
+    }
+
     fun startSoftwareScene(scene: SoftwareScene) {
         stopAllDynamicEngines()
         ensureForegroundForBle()
@@ -269,6 +277,14 @@ class LumenForegroundService : Service() {
         _activeMode.value = ActiveEngineMode.FIRMWARE_FX
         bleHub.broadcastControl({ ElkProtocol.setEffectSpeed(speedPercent, it) }, "FX Speed $speedPercent")
         bleHub.broadcastControl({ ElkProtocol.setEffect(effect, it) }, "FX ${effect.name}")
+    }
+
+    fun startRawFirmwareEffectCode(code: Int, isMelkExtended: Boolean, speedPercent: Int) {
+        stopAllDynamicEngines()
+        ensureForegroundForBle()
+        _activeMode.value = ActiveEngineMode.FIRMWARE_FX
+        bleHub.broadcastControl({ ElkProtocol.setEffectSpeed(speedPercent, it) }, "FX Speed $speedPercent")
+        bleHub.broadcastControl({ ElkProtocol.setEffectByRawCode(code, isMelkExtended, it) }, "FX Code 0x%02X".format(code))
     }
 
     fun setStaticRgb(r: Int, g: Int, b: Int) {

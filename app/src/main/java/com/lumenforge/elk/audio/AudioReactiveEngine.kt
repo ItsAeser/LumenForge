@@ -36,6 +36,9 @@ enum class AudioSourceMode(val label: String) {
 
 @Serializable
 enum class MusicReactMode(val label: String, val subtitle: String) {
+    RAINBOW_DRIFT("Rainbow Wave Sync", "Smooth flowing rainbow that surges & jumps on every beat"),
+    DROP_CASCADE("EDM Drop Rainbow", "Rapid hue shift + flash burst on heavy bass drops"),
+    PHONK_PUNCH("Phonk / Hard Bass", "Deep dark idle exploding into neon crimson/cyan on kicks"),
     SPECTRAL_MIX("3-Band Color Mixer", "Blend Bass, Mid & High into custom RGB colors"),
     BEAT_FLASH("Kick Beat Strobe", "Snap to next palette color on every detected beat"),
     ENERGY_PULSE("Bass Pulse Glow", "Pulse chosen color brightness tightly with bass"),
@@ -47,27 +50,31 @@ enum class MusicReactMode(val label: String, val subtitle: String) {
 @Serializable
 data class MusicConfig(
     val source: AudioSourceMode = AudioSourceMode.PHONE_MIC,
-    val mode: MusicReactMode = MusicReactMode.SPECTRAL_MIX,
+    val mode: MusicReactMode = MusicReactMode.RAINBOW_DRIFT,
     val bassColorHex: Int = 0xFF003C,
     val midColorHex: Int = 0x00FF88,
     val highColorHex: Int = 0x2979FF,
-    val beatThreshold: Float = 1.38f,
-    val sensitivity: Float = 1.0f,
-    val smoothingAttack: Float = 0.72f,
-    val smoothingRelease: Float = 0.22f,
-    val noiseGate: Float = 0.03f,
-    val minBrightnessFloor: Float = 0.08f,
+    val beatThreshold: Float = 1.35f,
+    val sensitivity: Float = 1.15f,
+    val smoothingAttack: Float = 0.78f,
+    val smoothingRelease: Float = 0.24f,
+    val noiseGate: Float = 0.025f,
+    val minBrightnessFloor: Float = 0.12f,
+    val rainbowSpeed: Float = 1.2f,
     val autoMicFallbackOnLock: Boolean = true,
-    val bandWeights: List<Float> = listOf(1.0f, 1.2f, 0.8f, 1.0f, 0.9f, 1.0f)
+    val bandWeights: List<Float> = listOf(1.1f, 1.3f, 0.85f, 1.0f, 0.95f, 1.05f)
 )
 
 data class AudioTelemetry(
     val running: Boolean = false,
     val activeSource: AudioSourceMode = AudioSourceMode.PHONE_MIC,
     val bands: List<Float> = List(6) { 0f },
+    val peaks: List<Float> = List(6) { 0f },
     val beatFlash: Boolean = false,
+    val estimatedBpm: Int = 0,
     val drmSilenceWarning: Boolean = false,
-    val outputRgb: Triple<Int, Int, Int> = Triple(0, 0, 0)
+    val outputRgb: Triple<Int, Int, Int> = Triple(0, 0, 0),
+    val virtualStripColors: List<Int> = List(16) { 0x151A24 }
 )
 
 class AudioReactiveEngine(
@@ -160,12 +167,15 @@ class AudioReactiveEngine(
             val readBuf = ShortArray(HOP_SIZE)
             val rollingPeaks = FloatArray(6) { 0.05f }
             val smoothBands = FloatArray(6) { 0f }
+            val displayPeaks = FloatArray(6) { 0f }
             val bassHistory = FloatArray(172) { 0.05f }
+            val beatTimes = ArrayDeque<Long>()
             var bassHistIdx = 0
             var lastBeatMs = 0L
             var beatColorIdx = 0
             var beatDecay = 0f
             var silentFrames = 0
+            var rainbowHue = 0f
 
             try {
                 recorder.startRecording()
@@ -215,36 +225,57 @@ class AudioReactiveEngine(
                         rawBands[b] = norm
                         val alpha = if (norm > smoothBands[b]) cfg.smoothingAttack else cfg.smoothingRelease
                         smoothBands[b] = smoothBands[b] + alpha * (norm - smoothBands[b])
+                        displayPeaks[b] = maxOf(smoothBands[b], (displayPeaks[b] - 0.022f).coerceAtLeast(0f))
                     }
 
-                    val bassEnergy = (rawBands[0] * 0.4f + rawBands[1] * 0.6f)
+                    val bassEnergy = (rawBands[0] * 0.42f + rawBands[1] * 0.58f)
                     val avgBass = bassHistory.average().toFloat().coerceAtLeast(0.05f)
                     bassHistory[bassHistIdx] = bassEnergy
                     bassHistIdx = (bassHistIdx + 1) % bassHistory.size
 
                     val nowMs = System.currentTimeMillis()
                     val isBeat = bassEnergy > avgBass * cfg.beatThreshold &&
-                        bassEnergy > 0.35f &&
-                        (nowMs - lastBeatMs) > 190L
+                        bassEnergy > 0.34f &&
+                        (nowMs - lastBeatMs) > 180L
                     if (isBeat) {
                         lastBeatMs = nowMs
                         beatColorIdx = (beatColorIdx + 1) % BEAT_PALETTE.size
                         beatDecay = 1.0f
+                        beatTimes.addLast(nowMs)
+                        while (beatTimes.size > 6) beatTimes.removeFirst()
                     } else {
-                        beatDecay *= 0.84f
+                        beatDecay *= 0.85f
                     }
 
+                    val estBpm = if (beatTimes.size >= 3) {
+                        val spans = beatTimes.zipWithNext { a, b -> b - a }.filter { it in 280..1500 }
+                        if (spans.isNotEmpty()) (60_000.0 / spans.average()).roundToInt().coerceIn(50, 210) else 0
+                    } else 0
+
+                    val driftDelta = (1.6f + smoothBands[1] * 5.0f + smoothBands[4] * 3.5f) * cfg.rainbowSpeed.coerceIn(0.2f, 3.0f)
+                    rainbowHue = (rainbowHue + driftDelta + if (isBeat && (cfg.mode == MusicReactMode.DROP_CASCADE || cfg.mode == MusicReactMode.RAINBOW_DRIFT)) 32f else 0f) % 360f
+
                     val centroidBin = weightedFreqSum / magTotal
-                    val (r, g, b) = computeRgb(cfg, smoothBands, beatColorIdx, beatDecay, centroidBin)
+                    val (r, g, b) = computeRgb(cfg, smoothBands, beatColorIdx, beatDecay, centroidBin, rainbowHue)
                     onRgbFrame(r, g, b)
+
+                    val stripPreview = List(16) { idx ->
+                        val h = (rainbowHue + idx * 22.5f) % 360f
+                        val bandIdx = (idx * 6 / 16).coerceIn(0, 5)
+                        val v = (0.28f + smoothBands[bandIdx] * 0.72f + beatDecay * 0.2f).coerceIn(0.18f, 1f)
+                        AndroidColor.HSVToColor(floatArrayOf(h, 1f, v)) and 0xFFFFFF
+                    }
 
                     _telemetry.value = AudioTelemetry(
                         running = true,
                         activeSource = chosenSource,
                         bands = smoothBands.toList(),
+                        peaks = displayPeaks.toList(),
                         beatFlash = isBeat,
+                        estimatedBpm = estBpm,
                         drmSilenceWarning = drmWarn,
-                        outputRgb = Triple(r, g, b)
+                        outputRgb = Triple(r, g, b),
+                        virtualStripColors = stripPreview
                     )
                 }
             } finally {
@@ -261,7 +292,8 @@ class AudioReactiveEngine(
         bands: FloatArray,
         beatColorIdx: Int,
         beatDecay: Float,
-        centroidBin: Float
+        centroidBin: Float,
+        rainbowHue: Float
     ): Triple<Int, Int, Int> {
         val floor = cfg.minBrightnessFloor.coerceIn(0f, 0.5f)
         val bassC = unpackRgb(cfg.bassColorHex)
@@ -269,6 +301,26 @@ class AudioReactiveEngine(
         val highC = unpackRgb(cfg.highColorHex)
 
         return when (cfg.mode) {
+            MusicReactMode.RAINBOW_DRIFT -> {
+                val energy = (bands[0] * 0.3f + bands[1] * 0.4f + bands[3] * 0.2f + bands[5] * 0.1f).coerceIn(0f, 1f)
+                val v = (floor + (1f - floor) * maxOf(energy, beatDecay * 0.9f)).coerceIn(0f, 1f)
+                val argb = AndroidColor.HSVToColor(floatArrayOf(rainbowHue, 1f, v))
+                Triple(AndroidColor.red(argb), AndroidColor.green(argb), AndroidColor.blue(argb))
+            }
+            MusicReactMode.DROP_CASCADE -> {
+                val energy = maxOf(beatDecay, (bands[1] * 0.7f + bands[4] * 0.3f))
+                val sat = if (beatDecay > 0.86f) 0.45f else 1f
+                val v = (floor + (1f - floor) * energy).coerceIn(0f, 1f)
+                val argb = AndroidColor.HSVToColor(floatArrayOf(rainbowHue, sat, v))
+                Triple(AndroidColor.red(argb), AndroidColor.green(argb), AndroidColor.blue(argb))
+            }
+            MusicReactMode.PHONK_PUNCH -> {
+                val punch = (beatDecay * 0.75f + bands[0] * 0.35f).coerceIn(0f, 1f)
+                val hue = if (beatColorIdx % 2 == 0) 345f else 188f
+                val v = (floor * 0.5f + punch * (1f - floor * 0.5f)).coerceIn(0f, 1f)
+                val argb = AndroidColor.HSVToColor(floatArrayOf(hue, 1f, v))
+                Triple(AndroidColor.red(argb), AndroidColor.green(argb), AndroidColor.blue(argb))
+            }
             MusicReactMode.SPECTRAL_MIX -> {
                 val bLvl = (bands[0] * 0.45f + bands[1] * 0.55f).coerceIn(0f, 1f)
                 val mLvl = (bands[2] * 0.35f + bands[3] * 0.65f).coerceIn(0f, 1f)

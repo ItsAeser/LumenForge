@@ -20,6 +20,7 @@ import com.lumenforge.elk.effects.KeyframeStep
 import com.lumenforge.elk.effects.SoftwareScene
 import com.lumenforge.elk.protocol.ElkProtocol
 import com.lumenforge.elk.protocol.FirmwareEffect
+import com.lumenforge.elk.protocol.MelkMusicIcMode
 import com.lumenforge.elk.protocol.OnboardMicEq
 import com.lumenforge.elk.protocol.PerceptualColorEngine
 import com.lumenforge.elk.protocol.PinOrder
@@ -45,7 +46,8 @@ data class LumenUiState(
     val logs: List<String> = emptyList(),
     val tapTempoBpm: Float = 120f,
     val fxSpeedPercent: Int = 55,
-    val kelvinTemp: Int = 3500
+    val kelvinTemp: Int = 3500,
+    val melkExplorerCode: Int = 0
 )
 
 class LumenViewModel(app: Application) : AndroidViewModel(app) {
@@ -186,6 +188,7 @@ class LumenViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startPhoneMic() = service?.startPhoneMicMusic()
     fun startOnboardMic(eq: OnboardMicEq, sensitivity: Int) = service?.startOnboardMic(eq, sensitivity)
+    fun startMelkIcMusic(mode: MelkMusicIcMode, sensitivity: Int) = service?.startMelkIcMusic(mode, sensitivity)
 
     fun updateMusicConfig(cfg: MusicConfig) {
         service?.updateMusicConfig(cfg)
@@ -204,6 +207,14 @@ class LumenViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startFirmwareEffect(effect: FirmwareEffect) {
         service?.startFirmwareEffect(effect, _ui.value.fxSpeedPercent)
+    }
+
+    fun setMelkExplorerCode(code: Int, sendImmediately: Boolean = true) {
+        val c = code.coerceIn(0, 234)
+        _ui.update { it.copy(melkExplorerCode = c) }
+        if (sendImmediately) {
+            service?.startRawFirmwareEffectCode(c, isMelkExtended = true, speedPercent = _ui.value.fxSpeedPercent)
+        }
     }
 
     fun setFirmwareSpeed(speed: Int) {
