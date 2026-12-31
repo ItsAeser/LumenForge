@@ -29,6 +29,8 @@ import com.lumenforge.elk.data.SettingsRepository
 import com.lumenforge.elk.effects.CustomEffectEngine
 import com.lumenforge.elk.effects.KeyframeStep
 import com.lumenforge.elk.effects.SoftwareScene
+import com.lumenforge.elk.packs.PackEffect
+import com.lumenforge.elk.packs.PackHexMacro
 import com.lumenforge.elk.protocol.ElkProtocol
 import com.lumenforge.elk.protocol.FirmwareEffect
 import com.lumenforge.elk.protocol.MelkMusicIcMode
@@ -40,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -269,6 +272,30 @@ class LumenForegroundService : Service() {
         ensureForegroundForBle()
         _activeMode.value = ActiveEngineMode.SOFTWARE_FX
         effectEngine.start(scene)
+    }
+
+    fun startPackEffect(effect: PackEffect) {
+        stopAllDynamicEngines()
+        ensureForegroundForBle()
+        _activeMode.value = ActiveEngineMode.SOFTWARE_FX
+        effectEngine.startPackEffect(
+            type = effect.type,
+            keyframes = effect.toKeyframes(),
+            speed = effect.speed
+        )
+    }
+
+    fun runHexMacro(macro: PackHexMacro) {
+        ensureForegroundForBle()
+        val frames = macro.parsedFrames()
+        if (frames.isEmpty()) return
+        val pause = macro.delayMs.coerceIn(40L, 2000L)
+        serviceScope.launch {
+            frames.forEachIndexed { idx, frame ->
+                bleHub.sendRawToAll(frame)
+                if (idx < frames.lastIndex) delay(pause)
+            }
+        }
     }
 
     fun startFirmwareEffect(effect: FirmwareEffect, speedPercent: Int) {

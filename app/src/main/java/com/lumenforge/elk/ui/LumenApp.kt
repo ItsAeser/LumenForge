@@ -2,6 +2,8 @@ package com.lumenforge.elk.ui
 
 import android.graphics.Color as AndroidColor
 import androidx.camera.view.PreviewView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -652,6 +654,11 @@ private fun EffectsStudioScreen(ui: LumenUiState, viewModel: LumenViewModel) {
     var swSpeed by remember { mutableFloatStateOf(1.0f) }
     var fxMode by remember { mutableIntStateOf(0) } // 0 = Phone 30 FPS, 1 = Chip & IC Rainbow, 2 = 0-234 Explorer
     var selectedCategory by remember { mutableStateOf("All") }
+    val packPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importPack(uri)
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -662,6 +669,7 @@ private fun EffectsStudioScreen(ui: LumenUiState, viewModel: LumenViewModel) {
             FilterChip(selected = fxMode == 0, onClick = { fxMode = 0 }, label = { Text("Phone 30 FPS") })
             FilterChip(selected = fxMode == 1, onClick = { fxMode = 1 }, label = { Text("IC Rainbow & Chip FX") })
             FilterChip(selected = fxMode == 2, onClick = { fxMode = 2 }, label = { Text("IC 0-234 Explorer") })
+            FilterChip(selected = fxMode == 3, onClick = { fxMode = 3 }, label = { Text("Packs (${ui.installedPacks.size})") })
         }
 
         when (fxMode) {
@@ -782,6 +790,92 @@ private fun EffectsStudioScreen(ui: LumenUiState, viewModel: LumenViewModel) {
                             onValueChange = { viewModel.setFirmwareSpeed(it.toInt()) },
                             valueRange = 0f..100f
                         )
+                    }
+                }
+            }
+                    3 -> {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF182036))) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Instant Feature Packs (.lumen.json)", fontWeight = FontWeight.Bold, color = Color(0xFF14D4E0))
+                        Text(
+                            "Import .lumen.json files to add new animated scenes, music presets, IC chip FX, and raw BLE hex macros instantly without rebuilding the APK.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.LightGray
+                        )
+                        Button(
+                            onClick = { packPicker.launch(arrayOf("application/json", "*/*")) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Import .lumen.json Pack") }
+                        ui.packStatusMessage?.let { msg ->
+                            Text(msg, style = MaterialTheme.typography.labelSmall, color = Color(0xFF6CF0A4))
+                        }
+                    }
+                }
+
+                if (ui.installedPacks.isEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Text(
+                            "No packs installed yet. Tap 'Import .lumen.json Pack' above and select a pack file from Downloads.",
+                            modifier = Modifier.padding(14.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
+                    }
+                }
+
+                ui.installedPacks.forEach { pack ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(pack.name, fontWeight = FontWeight.Bold)
+                                    if (pack.description.isNotBlank()) {
+                                        Text(pack.description, style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                                    }
+                                }
+                                TextButton(onClick = { viewModel.deletePack(pack.id) }) { Text("Remove", color = Color(0xFFFF8A80)) }
+                            }
+
+                            if (pack.effects.isNotEmpty()) {
+                                Text("Scenes", style = MaterialTheme.typography.labelSmall, color = Color(0xFF14D4E0))
+                                pack.effects.forEach { fx ->
+                                    OutlinedButton(onClick = { viewModel.startPackEffect(fx) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("${fx.name} • ${fx.badge}")
+                                    }
+                                }
+                            }
+
+                            if (pack.musicPresets.isNotEmpty()) {
+                                Text("Music Presets", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF3DA5))
+                                pack.musicPresets.forEach { mp ->
+                                    OutlinedButton(onClick = { viewModel.applyPackMusicPreset(mp) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("${mp.name} (${mp.baseMode})")
+                                    }
+                                }
+                            }
+
+                            if (pack.chipEffects.isNotEmpty()) {
+                                Text("Chip / IC Effects", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6CF0A4))
+                                pack.chipEffects.forEach { cfx ->
+                                    OutlinedButton(onClick = { viewModel.startPackChipEffect(cfx) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("${cfx.name} (0x%02X)".format(cfx.code))
+                                    }
+                                }
+                            }
+
+                            if (pack.hexMacros.isNotEmpty()) {
+                                Text("BLE Hex Macros", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFA74A))
+                                pack.hexMacros.forEach { macro ->
+                                    OutlinedButton(onClick = { viewModel.runPackHexMacro(macro) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(macro.name)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.Uri
 import android.os.IBinder
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,6 +19,12 @@ import com.lumenforge.elk.data.SavedStripRecord
 import com.lumenforge.elk.data.SettingsRepository
 import com.lumenforge.elk.effects.KeyframeStep
 import com.lumenforge.elk.effects.SoftwareScene
+import com.lumenforge.elk.packs.LumenPack
+import com.lumenforge.elk.packs.LumenPackManager
+import com.lumenforge.elk.packs.PackChipEffect
+import com.lumenforge.elk.packs.PackEffect
+import com.lumenforge.elk.packs.PackHexMacro
+import com.lumenforge.elk.packs.PackMusicPreset
 import com.lumenforge.elk.protocol.ElkProtocol
 import com.lumenforge.elk.protocol.FirmwareEffect
 import com.lumenforge.elk.protocol.MelkMusicIcMode
@@ -47,11 +54,14 @@ data class LumenUiState(
     val tapTempoBpm: Float = 120f,
     val fxSpeedPercent: Int = 55,
     val kelvinTemp: Int = 3500,
-    val melkExplorerCode: Int = 0
+    val melkExplorerCode: Int = 0,
+    val installedPacks: List<LumenPack> = emptyList(),
+    val packStatusMessage: String? = null
 )
 
 class LumenViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsRepository(app)
+    private val packManager = LumenPackManager(app)
     private var service: LumenForegroundService? = null
     private var bound = false
     private val tapTimestamps = mutableListOf<Long>()
@@ -84,6 +94,7 @@ class LumenViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(persisted = saved) }
             }
         }
+        reloadPacks()
         val intent = Intent(app, LumenForegroundService::class.java)
         app.bindService(intent, connection, Context.BIND_AUTO_CREATE)
     }
@@ -105,6 +116,44 @@ class LumenViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    fun reloadPacks() {
+        _ui.update { it.copy(installedPacks = packManager.loadAllPacks()) }
+    }
+
+    fun importPack(uri: Uri) {
+        packManager.importFromUri(uri)
+            .onSuccess { pack ->
+                _ui.update {
+                    it.copy(
+                        installedPacks = packManager.loadAllPacks(),
+                        packStatusMessage = "Imported '${pack.name}' (${pack.effects.size} FX, ${pack.musicPresets.size} music, ${pack.hexMacros.size} macros, ${pack.chipEffects.size} chip FX)"
+                    )
+                }
+            }
+            .onFailure { err ->
+                _ui.update { it.copy(packStatusMessage = "Import failed: ${err.message ?: "Invalid JSON pack"}") }
+            }
+    }
+
+    fun deletePack(packId: String) {
+        packManager.deletePack(packId)
+        _ui.update { it.copy(installedPacks = packManager.loadAllPacks(), packStatusMessage = "Pack removed.") }
+    }
+
+    fun startPackEffect(effect: PackEffect) = service?.startPackEffect(effect)
+
+    fun applyPackMusicPreset(preset: PackMusicPreset) {
+        val nextCfg = preset.toMusicConfig(_ui.value.persisted.musicConfig)
+        updateMusicConfig(nextCfg)
+        _ui.update { it.copy(packStatusMessage = "Applied music preset: ${preset.name}") }
+    }
+
+    fun runPackHexMacro(macro: PackHexMacro) = service?.runHexMacro(macro)
+
+    fun startPackChipEffect(fx: PackChipEffect) {
+        service?.startFirmwareEffect(fx.toFirmwareEffect(), _ui.value.fxSpeedPercent)
     }
 
     fun startScan(showAll: Boolean) = service?.bleHub?.startScan(showAllDevices = showAll)

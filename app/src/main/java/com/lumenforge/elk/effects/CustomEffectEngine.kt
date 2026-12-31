@@ -189,6 +189,76 @@ class CustomEffectEngine(
         }
     }
 
+    fun startPackEffect(
+        type: String,
+        keyframes: List<KeyframeStep>,
+        speed: Float
+    ) {
+        stop()
+        speedMultiplier = speed.coerceIn(0.15f, 4.0f)
+        val steps = keyframes.ifEmpty { listOf(KeyframeStep(0xFF0055, 400L, 400L)) }
+        loopJob = scope.launch {
+            val startMs = System.currentTimeMillis()
+            var phase = 0f
+            var tick = 0
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                phase += 0.033f * speedMultiplier.coerceIn(0.15f, 4.0f)
+                when (type.uppercase()) {
+                    "RAINBOW_WAVE" -> emitHsv((phase * 64f) % 360f, 1f, 1f)
+                    "STROBE" -> {
+                        val period = (6 / speedMultiplier.coerceIn(0.4f, 3.0f)).roundToInt().coerceAtLeast(2)
+                        val idx = (tick / period) % steps.size
+                        val on = (tick % period) < (period / 2).coerceAtLeast(1)
+                        tick++
+                        if (on) {
+                            val c = steps[idx].colorHex
+                            onRgbFrame((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+                        } else {
+                            onRgbFrame(0, 0, 0)
+                        }
+                    }
+                    "BREATHE" -> {
+                        val wave = (sin(phase * 2.0) * 0.45 + 0.55).toFloat().coerceIn(0.08f, 1f)
+                        val idx = ((phase * 0.32f).toInt()) % steps.size
+                        val c = steps[idx].colorHex
+                        onRgbFrame(
+                            (((c shr 16) and 0xFF) * wave).roundToInt(),
+                            (((c shr 8) and 0xFF) * wave).roundToInt(),
+                            ((c and 0xFF) * wave).roundToInt()
+                        )
+                    }
+                    else -> { // KEYFRAMES / GRADIENT_SWEEP
+                        val totalMs = steps.sumOf { (it.holdMs + it.transitionMs).coerceAtLeast(50L) }
+                        val scaledElapsed = ((now - startMs) * speedMultiplier.coerceIn(0.2f, 4.0f)).toLong()
+                        var cursor = scaledElapsed % totalMs
+                        for (idx in steps.indices) {
+                            val curr = steps[idx]
+                            val next = steps[(idx + 1) % steps.size]
+                            val segLen = (curr.holdMs + curr.transitionMs).coerceAtLeast(50L)
+                            if (cursor < segLen) {
+                                val t = if (cursor <= curr.holdMs || curr.transitionMs <= 0L) {
+                                    0f
+                                } else {
+                                    val lin = (cursor - curr.holdMs).toFloat() / curr.transitionMs
+                                    lin * lin * (3f - 2f * lin)
+                                }
+                                onRgbFrame(
+                                    lerp((curr.colorHex shr 16) and 0xFF, (next.colorHex shr 16) and 0xFF, t),
+                                    lerp((curr.colorHex shr 8) and 0xFF, (next.colorHex shr 8) and 0xFF, t),
+                                    lerp(curr.colorHex and 0xFF, next.colorHex and 0xFF, t)
+                                )
+                                break
+                            }
+                            cursor -= segLen
+                        }
+                    }
+                }
+                delay(33L)
+            }
+        }
+    }
+
     private fun emitHsv(h: Float, s: Float, v: Float) {
         val c = AndroidColor.HSVToColor(floatArrayOf(h, s, v))
         onRgbFrame(AndroidColor.red(c), AndroidColor.green(c), AndroidColor.blue(c))
