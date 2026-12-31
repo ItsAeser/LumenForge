@@ -2,3 +2,5 @@
 -keep class com.lumenforge.elk.data.** { *; }
 -keep class com.lumenforge.elk.protocol.** { *; }
 -dontwarn kotlinx.serialization.**
+-keep class com.lumenforge.elk.audio.** { *; }
+-keep class com.lumenforge.elk.effects.** { *; }
