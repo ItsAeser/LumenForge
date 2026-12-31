@@ -29,10 +29,13 @@ jobs:
           gradle-version: 9.9.4
 
       - name: Decode Release Keystore (Optional)
-        if: ${{ secrets.LUMEN_KEYSTORE_B64 != '' }}
+        env:
+          LUMEN_KEYSTORE_B64: ${{ secrets.LUMEN_KEYSTORE_B64 }}
         run: |
-          echo "${{ secrets.LUMEN_KEYSTORE_B64 }}" | base64 -d > release.jks
-          echo "LUMEN_KEYSTORE_PATH=$(pwd)/release.jks" >> "$GITHUB_ENV"
+          if [ -n "$LUMEN_KEYSTORE_B64" ]; then
+            echo "$LUMEN_KEYSTORE_B64" | base64 -d > release.jks
+            echo "LUMEN_KEYSTORE_PATH=$(pwd)/release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Signed Release APK
         env:
