@@ -1,0 +1,4 @@
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keep class com.lumenforge.elk.data.** { *; }
+-keep class com.lumenforge.elk.protocol.** { *; }
+-dontwarn kotlinx.serialization.**
