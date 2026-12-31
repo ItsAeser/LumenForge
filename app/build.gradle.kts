@@ -19,7 +19,7 @@ fun signingProp(envKey: String, localKey: String): String? =
 
 android {
     namespace = "com.lumenforge.elk"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "com.lumenforge.elk"
